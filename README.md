@@ -18,20 +18,18 @@ Signal Room uses port 3001 by default. Set the `PORT` environment variable befor
 ## Host on an Android phone
 
 1. Install [Termux from F-Droid](https://f-droid.org/packages/com.termux/) on the phone that will host the game. Connect it to the same Wi-Fi as the other players. The first setup requires internet access.
-2. In Termux, update the packages and install Node.js, npm, Git, and GitHub CLI.
+2. In Termux, update the packages and install Node.js, npm, and Git.
 
    ```sh
    pkg update
    pkg upgrade
-   pkg install nodejs-lts npm git gh
+   pkg install nodejs-lts npm git
    ```
 
-3. Sign in with a GitHub account that has access to the private Signal Room repository. Follow the browser sign-in prompt, then clone and start the game. See the [GitHub CLI sign-in instructions](https://docs.github.com/en/github-cli/github-cli/authenticating-with-github-cli) if you need help.
+3. Clone the public Signal Room repository and start the game.
 
    ```sh
-   gh auth login --hostname github.com --git-protocol https --web
-   gh auth setup-git --hostname github.com
-   gh repo clone hopingtobebetter/signal-room ~/signal-room
+   git clone https://github.com/hopingtobebetter/signal-room.git ~/signal-room
    cd ~/signal-room
    npm ci --omit=dev
    npm start
