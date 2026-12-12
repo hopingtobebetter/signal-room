@@ -250,6 +250,7 @@ img { max-width: 100%; }
 .invite-card p { color: var(--muted); font-size: .86rem; margin: 8px 0; }
 .invite-card button { width: 100%; margin-top: 5px; }
 .invite-qr { display: block; width: 126px; height: 126px; padding: 7px; border: 1px solid var(--rule); border-radius: 7px; background: white; }
+.lobby-board { margin: 22px 0 28px; }
 .lobby-footer { margin: 15px 0 35px; color: var(--muted); }
 
 .match-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 13px; align-items: stretch; margin: 22px 0 16px; }
@@ -414,6 +415,8 @@ dialog p + .primary { margin-top: 10px; }
 .share-grid { display: grid; grid-template-columns: 126px 1fr; align-items: center; gap: 13px; margin-bottom: 13px; }
 .copy-row { display: flex; gap: 6px; }
 .copy-row .primary { flex-shrink: 0; }
+.card-editor-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+#card-error:not(:empty) { margin-top: 8px; }
 #copy-status:not(:empty) { display: block; margin-top: 5px; }
 dialog select { margin-bottom: 12px; }
 

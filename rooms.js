@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { createHash, randomInt } = require("node:crypto");
 const {
-  CLUE_MAX, TEAM_NAMES, addPlayer, endTurn, giveClue, movePlayer,
+  TEAM_NAMES, addPlayer, dealLobbyBoard, drawLobbyCard, editLobbyCard, endTurn, giveClue, movePlayer,
   newPlayer, newRoom, prepareRematch, resolveVotes, startRound, viewRoom
 } = require("./game");
 
@@ -30,6 +30,26 @@ function roomStorage(directory) {
   const rooms = new Map();
   const reserved = new Set();
 
+  function save(room) {
+    const file = path.join(directory, `${room.code}.json`);
+    const temporary = `${file}.tmp`;
+    try {
+      const fd = fs.openSync(temporary, "w", 0o600);
+      try {
+        fs.writeFileSync(fd, JSON.stringify(room));
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(temporary, file);
+    } catch (error) {
+      console.error(`Could not save Signal Room ${room.code}:`, error.message);
+      throw new Error(STORAGE_ERROR);
+    }
+    reserved.add(room.code);
+    rooms.set(room.code, room);
+  }
+
   for (const file of fs.readdirSync(directory)) {
     if (!file.endsWith(".json")) continue;
     const code = file.slice(0, -5);
@@ -41,6 +61,10 @@ function roomStorage(directory) {
         throw new Error("Invalid room data");
       }
       rooms.set(code, room);
+      if (room.phase === "lobby" && room.board.length === 0) {
+        dealLobbyBoard(room);
+        try { save(room); } catch { /* The lobby remains available in memory. */ }
+      }
     } catch (error) {
       console.error(`Could not load Signal Room ${code}:`, error.message);
     }
@@ -55,25 +79,7 @@ function roomStorage(directory) {
       } while (reserved.has(code));
       return code;
     },
-    save(room) {
-      const file = path.join(directory, `${room.code}.json`);
-      const temporary = `${file}.tmp`;
-      try {
-        const fd = fs.openSync(temporary, "w", 0o600);
-        try {
-          fs.writeFileSync(fd, JSON.stringify(room));
-          fs.fsyncSync(fd);
-        } finally {
-          fs.closeSync(fd);
-        }
-        fs.renameSync(temporary, file);
-      } catch (error) {
-        console.error(`Could not save Signal Room ${room.code}:`, error.message);
-        throw new Error(STORAGE_ERROR);
-      }
-      reserved.add(room.code);
-      rooms.set(room.code, room);
-    }
+    save
   };
 }
 
@@ -120,7 +126,23 @@ function applyAction(room, player, data, connected) {
     }
     case "start": {
       requireCondition(host && room.phase === "lobby", "Only the host can start a game from the lobby.");
+      requireCondition(data.move === room.move, "The board changed. Review it and start again.");
       startRound(room, connected);
+      break;
+    }
+    case "board-deal": {
+      requireCondition(room.phase === "lobby", "The board is locked once the game starts.");
+      requireCondition(data.move === room.move, "The board changed. Review it before dealing again.");
+      dealLobbyBoard(room);
+      break;
+    }
+    case "board-edit":
+    case "board-draw": {
+      requireCondition(room.phase === "lobby", "The board is locked once the game starts.");
+      const changed = data.action === "board-edit"
+        ? editLobbyCard(room, data.index, data.expectedWord, data.word)
+        : drawLobbyCard(room, data.index, data.expectedWord);
+      if (!changed) return false;
       break;
     }
     case "rematch": {
@@ -132,7 +154,6 @@ function applyAction(room, player, data, connected) {
       requireCondition(room.phase === "clue" && guide && data.move === room.move, "It’s no longer your turn to give a clue.");
       const word = typeof data.word === "string" ? data.word.trim() : "";
       requireCondition(word.length <= 24 && CLUE.test(word), "Enter one word, using up to 24 letters.");
-      requireCondition(Number.isInteger(data.limit) && data.limit >= 1 && data.limit <= CLUE_MAX, "Choose a clue count from 1 to 4.");
       giveClue(room, word, data.limit);
       break;
     }

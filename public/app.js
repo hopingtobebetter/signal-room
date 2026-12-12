@@ -12,6 +12,7 @@ const tileKinds = {
   clear: { name: "Bystander", mark: "·" },
   black: { name: "Black card", mark: "×" }
 };
+const clueCounts = [1, 2, 3, 4, 5, 6, 7, 8];
 const loopback = ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(location.hostname);
 
 function readStorage(key) {
@@ -129,6 +130,9 @@ function chooseState(state) {
   if (previous?.round !== state.round || previous?.me !== state.me) keyVisible = false;
   if (previous?.move !== state.move || previous?.me !== state.me) selectedIndex = null;
   room = state;
+  if (modal?.type === "card" && dialog.open && (state.phase !== "lobby" || state.round !== modal.round || !state.me)) {
+    dialog.close();
+  }
   if (state.me && !route.watch) {
     lastRoom = state.code;
     writeStorage("signal:last-room", lastRoom);
@@ -210,9 +214,9 @@ if (loopback) {
   }).catch(() => { /* The current browser address remains available. */ });
 }
 
-function send(event, data, onSuccess) {
+function send(event, data, onSuccess, onError = showNotice) {
   if (pending) return;
-  if (!ready || !subscribed) return showNotice("Wait for the room to reconnect.");
+  if (!ready || !subscribed) return onError("Wait for the room to reconnect.");
   const version = routeVersion;
   actionFocus = app.contains(document.activeElement) ? document.activeElement.id : "";
   pending = true;
@@ -220,8 +224,8 @@ function send(event, data, onSuccess) {
   socket.timeout(7000).emit(event, data, (error, response) => {
     pending = false;
     if (version === routeVersion) {
-      if (error) showNotice("No response from the server. Check the board before trying again.");
-      else if (!response?.ok) showNotice(response?.error || "The room couldn’t make that change.");
+      if (error) onError("No response from the server. Check the board before trying again.");
+      else if (!response?.ok) onError(response?.error || "The room couldn’t make that change.");
       else onSuccess?.(response);
     }
     render();
@@ -229,9 +233,9 @@ function send(event, data, onSuccess) {
   });
 }
 
-function act(action, details = {}) {
+function act(action, details = {}, onSuccess, onError) {
   if (!room) return;
-  send("room:action", { code: room.code, round: room.round, move: room.move, action, ...details });
+  send("room:action", { code: room.code, round: room.round, move: room.move, action, ...details }, onSuccess, onError);
 }
 
 function disabled(condition = false) {
@@ -359,7 +363,8 @@ function lobby() {
   const host = isHost();
   return `<section class="room-heading">
     <div><span class="eyebrow">Room ${room.code} · Game ${room.round}</span><h1>Game lobby</h1>
-      <p>Each team needs a guide and at least one guesser. The host can assign guides, or the game will choose.</p></div>
+      <p>Each team needs a guide and at least one guesser. The host can assign guides, or the game will choose.</p>
+      ${room.me ? '<button class="text-button" data-action="jump-board">Edit word board</button>' : ""}</div>
     ${host ? `<div class="start-controls"><button class="primary" id="start-game" data-action="start"${disabled(!enough)}>Start game <span aria-hidden="true">→</span></button>
       ${enough ? "" : "<small>Waiting for two connected players per team.</small>"}</div>` : canClaimHost() ? claimHostButton() : ""}
   </section>
@@ -371,6 +376,13 @@ function lobby() {
       <p>Share the room code, link, or QR code.</p><button class="small" data-action="invite" id="lobby-invite">Share room <span aria-hidden="true">↗</span></button>
       <a class="quiet-link" href="${roomPath(room.code, true)}" target="_blank" rel="noopener">Open TV view <span aria-hidden="true">↗</span></a></aside>`}
   </div>
+  <section class="lobby-board" aria-labelledby="word-board">
+    <div class="board-heading">
+      <div><h2 id="word-board" tabindex="-1">Word board</h2>${room.me ? '<p class="fine-print">Tap a card to edit it or draw a replacement.</p>' : ""}</div>
+      ${room.me ? `<button class="small" data-action="deal-board" id="deal-board"${disabled()}>Deal new board</button>` : ""}
+    </div>
+    <div class="word-grid">${tiles()}</div>
+  </section>
   ${currentPlayer() ? '<div class="lobby-footer"><button class="text-button" data-action="leave" id="leave">Leave room</button></div>' : ""}`;
 }
 
@@ -378,6 +390,7 @@ function tiles() {
   const guessing = canGuess();
   const selected = guessing ? room.voting.mine ?? selectedIndex : null;
   const canVote = guessing && room.voting.mine === null;
+  const canEdit = room.phase === "lobby" && room.me;
   return room.board.map((card, index) => {
     const tag = card.revealed || room.phase === "finished" || keyVisible ? tileKinds[card.kind] : null;
     const picked = selected === index;
@@ -386,6 +399,9 @@ function tiles() {
     const contents = `<span class="tile-meta">${tag ? `<span aria-hidden="true">${tag.mark}</span><span class="visually-hidden">${tag.name}</span>` : '<i aria-hidden="true"></i>'}
       ${votes ? `<span class="vote-count">${votes}<span class="visually-hidden"> ${votes === 1 ? "vote" : "votes"}</span></span>` : ""}</span><strong>${label}</strong>`;
     const classes = `tile${tag ? ` ${card.kind}` : ""}${card.revealed ? " revealed" : ""}${picked ? " selected" : ""}`;
+    if (canEdit) {
+      return `<button class="${classes}" data-action="edit-card" data-index="${index}" id="edit-card-${index}" aria-label="Edit ${label}"${disabled()}>${contents}</button>`;
+    }
     if (canVote && !card.revealed) {
       return `<button class="${classes}" data-action="select-card" data-index="${index}" id="tile-${index}" aria-pressed="${picked}"${disabled()}>${contents}</button>`;
     }
@@ -402,7 +418,7 @@ function turnBanner() {
   }
   return `<div class="turn-banner ${team.kind}"><span class="eyebrow">Turn ${room.turn} · ${team.name}</span>
     ${room.phase === "guess"
-      ? `<h1>${escapeHtml(room.clue.word)} <b class="clue-count" aria-label="Clue count ${room.clue.limit}">${room.clue.limit}</b></h1><p>${room.clue.remaining} ${room.clue.remaining === 1 ? "guess" : "guesses"} left</p>`
+      ? `<h1>${escapeHtml(room.clue.word)} <b class="clue-count" aria-label="Clue count ${room.clue.limit}">${room.clue.limit}</b></h1><p>${room.clue.remaining} ${room.clue.remaining === 1 ? "guess" : "guesses"} left${room.clue.bonus ? " · includes a bonus guess" : ""}</p>`
       : `<h1>${canClue() ? "Give a clue" : "Waiting for a clue"}</h1><p>${escapeHtml(guide?.name || "Guide")}${guide?.online ? " is on deck" : " is offline"}</p>`}
   </div>`;
 }
@@ -412,7 +428,7 @@ function clueForm() {
     <div><label for="clue-word">One-word clue</label>
       <input id="clue-word" name="clue" value="${escapeHtml(drafts.clue)}" maxlength="24" placeholder="Type a clue" autocomplete="off" required></div>
     <div><label for="clue-limit">Words linked</label><select id="clue-limit" name="limit">
-      ${[1, 2, 3, 4].map(limit => `<option${drafts.limit === limit ? " selected" : ""}>${limit}</option>`).join("")}
+      ${clueCounts.map(limit => `<option value="${limit}"${drafts.limit === limit ? " selected" : ""}>${limit === 4 ? "4 (+1 guess)" : limit}</option>`).join("")}
     </select></div>
     <button class="primary" id="send-clue"${disabled()}>Send clue <span aria-hidden="true">→</span></button>
   </form>`;
@@ -518,7 +534,7 @@ function render() {
   if (replacement && !replacement.disabled) {
     replacement.focus({ preventScroll: true });
     if (selection?.[0] != null && replacement instanceof HTMLInputElement) replacement.setSelectionRange(...selection);
-  } else if (focusId && !pending && !replacement && /^(tile-\d+|lock-vote|send-clue|pass)$/.test(focusId)) {
+  } else if (focusId && !pending && !replacement && /^(edit-card-\d+|tile-\d+|lock-vote|send-clue|pass)$/.test(focusId)) {
     document.getElementById("word-board")?.focus({ preventScroll: true });
   }
   if (window.scrollY !== scroll) window.scrollTo(0, scroll);
@@ -531,8 +547,8 @@ function renderModal() {
     content = `<span class="eyebrow">Signal Room</span><h2 id="dialog-title">How to play</h2>
       <ol class="rules">
         <li><strong>Choose guides.</strong> One guide per team sees the hidden key. Everyone else guesses.</li>
-        <li><strong>Send a clue.</strong> On your turn, the guide gives one word and a count from 1 to 4. Avoid unrevealed board words, spelling hints, and gestures.</li>
-        <li><strong>Vote to reveal.</strong> Choose a word and lock your vote. A word is revealed when more than half of your guessers vote for it. If everyone votes and there’s no majority, votes clear and you can try again. Your team can reveal up to the clue count or pass.</li>
+        <li><strong>Send a clue.</strong> On your turn, the guide gives one word and a count from 1 to 8. A count of 4 gives the team a fifth guess it can use for a word from an earlier clue. Avoid unrevealed board words, spelling hints, and gestures.</li>
+        <li><strong>Vote to reveal.</strong> Choose a word and lock your vote. A word is revealed when more than half of your guessers vote for it. If everyone votes and there’s no majority, votes clear and you can try again. Your team can pass between guesses.</li>
         <li><strong>Read the board.</strong> Finding your own word uses one guess. A bystander or an opposing word ends your turn. The black card also ends your turn and hands the other team one of its words.</li>
         <li><strong>Find all eight.</strong> The first team to reveal all its words wins.</li>
       </ol>`;
@@ -548,13 +564,24 @@ function renderModal() {
         <button class="primary" id="copy-link" data-action="copy-link">Copy link</button></div>
       <output id="copy-status" class="fine-print" aria-live="polite"></output>
       <a class="quiet-link" href="${roomPath(room.code, true)}" target="_blank" rel="noopener">Open TV view <span aria-hidden="true">↗</span></a>`;
+  } else if (modal.type === "card") {
+    content = `<h2 id="dialog-title">Edit card</h2>
+      <form data-form="card">
+        <label for="card-word">Word or phrase</label>
+        <input id="card-word" name="word" value="${escapeHtml(modal.word)}" maxlength="24" autocomplete="off" autofocus required>
+        <p class="error-text" id="card-error" role="alert"></p>
+        <div class="card-editor-actions">
+          <button class="small" type="button" data-action="draw-card" id="draw-card">Draw random word</button>
+          <button class="primary" id="save-card">Save card</button>
+        </div>
+      </form>`;
   } else if (modal.type === "confirm") {
     content = `<h2 id="dialog-title">${escapeHtml(modal.title)}</h2><p>${escapeHtml(modal.description)}</p>
       <button class="primary" id="confirm" data-action="confirm">${escapeHtml(modal.button)}</button>`;
   }
   if (!content) return;
   const focusId = dialog.contains(document.activeElement) ? document.activeElement.id : "";
-  dialog.innerHTML = `<button class="dialog-close small" id="close-dialog" data-action="close-dialog" aria-label="Close" autofocus>×</button>${content}`;
+  dialog.innerHTML = `<button class="dialog-close small" id="close-dialog" data-action="close-dialog" aria-label="Close"${modal.type === "card" ? "" : " autofocus"}>×</button>${content}`;
   if (!dialog.open) dialog.showModal();
   else if (focusId) document.getElementById(focusId)?.focus();
 }
@@ -562,6 +589,28 @@ function renderModal() {
 function openModal(type) {
   modal = { type };
   renderModal();
+}
+
+function openCard(index) {
+  const card = room.board[index];
+  if (!card) return;
+  modal = { type: "card", index, word: card.word, round: room.round };
+  renderModal();
+  document.getElementById("card-word")?.select();
+}
+
+function saveCard(action, word) {
+  const editor = modal;
+  if (editor?.type !== "card" || pending) return;
+  const { index, word: expectedWord, round } = editor;
+  const error = document.getElementById("card-error");
+  error.textContent = "";
+  act(action, { index, expectedWord, round, word }, () => {
+    if (modal === editor && dialog.open) dialog.close();
+  }, message => {
+    if (modal === editor && dialog.open) error.textContent = message;
+    else showNotice(message);
+  });
 }
 
 function confirmAction(action, title, description, details = {}) {
@@ -630,6 +679,10 @@ document.addEventListener("submit", event => {
     act("clue", { word: drafts.clue, limit: drafts.limit });
     return;
   }
+  if (type === "card") {
+    saveCard("board-edit", event.target.elements.word.value);
+    return;
+  }
   const joined = ({ state }) => {
     writeStorage("signal:name", drafts.name.trim());
     creationRequest = null;
@@ -661,6 +714,10 @@ document.addEventListener("click", event => {
     case "entry-join": entryMode = "join"; render(); break;
     case "retry": subscribe(); break;
     case "key": keyVisible = !keyVisible; render(); break;
+    case "jump-board": document.getElementById("word-board")?.focus(); break;
+    case "deal-board": confirmAction("board-deal", "Deal a new board?", "This replaces all 25 words, including any edits."); break;
+    case "edit-card": openCard(index); break;
+    case "draw-card": saveCard("board-draw"); break;
     case "volunteer": act("guide", { playerId: room.me }); break;
     case "switch-team": act("team", { playerId: room.me, team: Number(button.dataset.team) }); break;
     case "start": act("start"); break;

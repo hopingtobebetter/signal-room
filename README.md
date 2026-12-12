@@ -41,10 +41,12 @@ Keep Termux running while you play. For later sessions, open Termux and run `cd 
 
 ## Play
 
-- The board has 25 words in a 5 × 5 grid. Eight words belong to Cedar, eight to Ember, eight are neutral bystanders, and one is the black card.
-- Each team has one guide who can see the key. The guide gives a one-word clue and a count from one to four. Each guesser can lock one vote per guess. Cards show their counts as votes come in. A card needs more than half of the eligible votes to reveal. If everyone votes and no card has a majority, the board clears the votes so the team can try again.
+- The lobby deals a 5 × 5 grid from a built-in deck of 1,000 words. Any player can edit a card, draw a random replacement, or deal a new board before the game starts.
+- When the game starts, eight words are assigned to Cedar, eight to Ember, eight become neutral bystanders, and one becomes the black card. Each team has one guide who can see the key.
+- The guide gives a one-word clue and a count from one to eight. A clue of four allows a fifth guess, which the team can use on a word it missed on an earlier turn.
+- Each guesser can lock one vote per guess. Cards show their counts as votes come in. A card needs more than half of the eligible votes to reveal. If everyone votes and no card has a majority, the board clears the votes so the team can try again.
 - Connected guessers are eligible to vote. A locked vote stays on the board if its voter disconnects. If the remaining team can settle a vote after someone goes offline, a player with a locked vote can select **Resolve vote**. Teams can pass between votes.
-- A correct guess lets your team continue up to its clue count. Guessing a bystander or the other team’s word ends the turn. The black card ends the turn and reveals one of the other team’s words for them.
+- A correct guess lets your team continue while it has guesses left. Guessing a bystander or the other team’s word ends the turn. The black card ends the turn and reveals one of the other team’s words for them.
 - The first team to reveal all eight of its words wins. A rematch keeps the roster, deals fresh words, and swaps the opening team.
 - Reopen the room in the same browser to resume your seat. If the host goes offline, another player can take host controls.
 

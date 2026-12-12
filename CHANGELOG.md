@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expanded the clue count to eight and added an optional fifth guess on clues of four.
+- Added an editable lobby board, random card replacements, and a built-in deck of 1,000 words.
 - Added instructions for hosting from an Android phone using Termux.
 - Credited Codenames as a major inspiration for Signal Room.
 

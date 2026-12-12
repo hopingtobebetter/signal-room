@@ -4,7 +4,9 @@ const words = require("./words");
 const TEAM_NAMES = ["Cedar", "Ember"];
 const TEAM_SIZE = 8;
 const MAX_PLAYERS = TEAM_SIZE * TEAM_NAMES.length;
-const CLUE_MAX = 4;
+const CLUE_MAX = 8;
+const BOARD_SIZE = 25;
+const CARD_WORD = /^[\p{L}\p{N}][\p{L}\p{M}\p{N}]*(?:[ ’'-][\p{L}\p{N}][\p{L}\p{M}\p{N}]*)*$/u;
 const TEAM_KINDS = ["cedar", "ember"];
 
 function shuffled(values) {
@@ -16,14 +18,39 @@ function shuffled(values) {
   return copy;
 }
 
-function makeBoard(previousWords) {
-  const ownership = shuffled([
-    ...Array(8).fill("cedar"), ...Array(8).fill("ember"),
-    ...Array(8).fill("clear"), "black"
-  ]);
-  return shuffled(words.filter(word => !previousWords.includes(word)))
-    .slice(0, ownership.length)
-    .map((word, index) => ({ word, kind: ownership[index], revealed: false }));
+function wordKey(word) {
+  return word.normalize("NFKC").toLowerCase().replace(/[ ’'-]/g, "");
+}
+
+function availableWords(room) {
+  const used = new Set([...room.previousWords, ...room.board.map(card => card.word)].map(wordKey));
+  return words.filter(word => !used.has(wordKey(word)));
+}
+
+function dealLobbyBoard(room) {
+  room.board = shuffled(availableWords(room)).slice(0, BOARD_SIZE)
+    .map(word => ({ word, kind: null, revealed: false }));
+}
+
+function editLobbyCard(room, index, expectedWord, value) {
+  const card = Number.isInteger(index) && room.board[index];
+  if (!card) throw new Error("Choose a card on the board.");
+  if (card.word !== expectedWord) throw new Error("This card changed. Reopen it to see the latest word.");
+  const word = typeof value === "string" ? value.normalize("NFKC").trim().replace(/\s+/gu, " ") : "";
+  if (word.length > 24 || !CARD_WORD.test(word)) {
+    throw new Error("Enter a word or phrase of up to 24 characters.");
+  }
+  if (room.board.some((other, otherIndex) => otherIndex !== index && wordKey(other.word) === wordKey(word))) {
+    throw new Error("That word is already on the board.");
+  }
+  if (card.word === word) return false;
+  card.word = word;
+  return true;
+}
+
+function drawLobbyCard(room, index, expectedWord) {
+  const available = availableWords(room);
+  return editLobbyCard(room, index, expectedWord, available[randomInt(available.length)]);
 }
 
 function newPlayer(name, tokenHash, team) {
@@ -31,12 +58,14 @@ function newPlayer(name, tokenHash, team) {
 }
 
 function newRoom(code, host, requestId) {
-  return {
+  const room = {
     code, requestId, hostId: host.id, players: [host], guides: [null, null],
     keyholders: [], phase: "lobby", round: 1, turn: 0, move: 0, active: 0,
     board: [], previousWords: [], remaining: [8, 8], clue: null, votes: {}, voteRetry: false, lastVote: null,
     history: [], winner: null
   };
+  dealLobbyBoard(room);
+  return room;
 }
 
 function viewRoom(room, playerId, connected) {
@@ -110,7 +139,11 @@ function startRound(room, connected) {
   }
   room.guides = lineups.map((lineup, team) => lineup.find(player => player.id === room.guides[team])?.id ?? lineup[0].id);
   room.keyholders = [...room.guides];
-  room.board = makeBoard(room.previousWords);
+  const ownership = shuffled([
+    ...Array(8).fill("cedar"), ...Array(8).fill("ember"),
+    ...Array(8).fill("clear"), "black"
+  ]);
+  room.board = room.board.map(({ word }, index) => ({ word, kind: ownership[index], revealed: false }));
   room.previousWords = room.board.map(card => card.word);
   room.active = (room.round - 1) % 2;
   room.turn = 1;
@@ -126,7 +159,7 @@ function prepareRematch(room) {
   room.turn = 0;
   room.active = (room.round - 1) % 2;
   room.phase = "lobby";
-  room.board = [];
+  dealLobbyBoard(room);
   room.keyholders = [];
   room.remaining = [8, 8];
   room.clue = null;
@@ -136,13 +169,17 @@ function prepareRematch(room) {
 }
 
 function giveClue(room, word, limit) {
-  const plainWord = word.normalize("NFKC").toLowerCase().replace(/[’'-]/g, "");
-  if (room.board.some(card => !card.revealed && card.word.toLowerCase() === plainWord)) {
+  if (!Number.isInteger(limit) || limit < 1 || limit > CLUE_MAX) {
+    throw new Error(`Choose a clue count from 1 to ${CLUE_MAX}.`);
+  }
+  const plainWord = wordKey(word);
+  if (room.board.some(card => !card.revealed && wordKey(card.word) === plainWord)) {
     throw new Error("Choose a clue that isn’t an unrevealed board word.");
   }
-  room.clue = { word, limit, remaining: limit };
+  const bonus = limit === 4 ? 1 : 0;
+  room.clue = { word, limit, bonus, remaining: limit + bonus };
   room.phase = "guess";
-  record(room, `Team ${TEAM_NAMES[room.active]} transmitted “${word}” × ${limit}.`);
+  record(room, `Team ${TEAM_NAMES[room.active]} transmitted “${word}” × ${limit}${bonus ? " (+1 guess)" : ""}.`);
 }
 
 function endTurn(room, text) {
@@ -221,6 +258,6 @@ function resolveVotes(room, connected) {
 }
 
 module.exports = {
-  CLUE_MAX, MAX_PLAYERS, TEAM_NAMES, addPlayer, endTurn, giveClue, movePlayer,
+  MAX_PLAYERS, TEAM_NAMES, addPlayer, dealLobbyBoard, drawLobbyCard, editLobbyCard, endTurn, giveClue, movePlayer,
   newPlayer, newRoom, prepareRematch, resolveVotes, revealCard, startRound, viewRoom
 };
